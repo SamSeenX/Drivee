@@ -598,6 +598,62 @@ def build_plant_tuft(foliage_mat, loc):
     return obj
 
 
+def build_mushroom_cluster(foliage_mat, loc):
+    bm = bmesh.new()
+    caps = [(0.0, 0.0, 0.24, 0.14), (0.16, 0.10, 0.18, 0.10), (-0.14, 0.12, 0.14, 0.085)]
+    cap_verts = set()
+    for mx, my, mh, mr in caps:
+        m_st = Matrix.Translation((mx, my, mh * 0.5)) @ Matrix.Diagonal((mr * 0.34, mr * 0.34, mh, 1.0))
+        bmesh.ops.create_cone(bm, cap_ends=True, segments=6, radius1=1.0, radius2=0.72, depth=1.0, matrix=m_st)
+        m_cp = Matrix.Translation((mx, my, mh)) @ Matrix.Diagonal((mr, mr, mr * 0.58, 1.0))
+        ret = bmesh.ops.create_icosphere(bm, subdivisions=1, radius=1.0, matrix=m_cp)
+        for v in ret["verts"]:
+            if v.co.z < mh - 0.01:
+                v.co.z = mh - 0.01
+            cap_verts.add(v)
+    cap_faces = {f.index for f in (bm.faces.ensure_lookup_table() or bm.faces) if all(v in cap_verts for v in f.verts)}
+    obj = add_mesh_obj("Mushroom_Cluster", bm, foliage_mat, loc=loc, smooth=True)
+    ca = obj.data.color_attributes.new(name="Color", type="BYTE_COLOR", domain="CORNER")
+    for poly in obj.data.polygons:
+        is_cap = poly.index in cap_faces
+        for li in poly.loop_indices:
+            ca.data[li].color = (0.86, 0.22, 0.18, 1.0) if is_cap else (0.94, 0.90, 0.80, 1.0)
+    return obj
+
+
+def build_fallen_log(bark_mat, loc):
+    bm = bmesh.new()
+    m = Matrix.Translation((0.0, 0.18, 0.0)) @ Matrix.Rotation(math.pi * 0.5, 4, "Y")
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=8, radius1=0.28, radius2=0.22, depth=2.6, matrix=m)
+    obj = add_mesh_obj("Fallen_Log", bm, bark_mat, loc=loc, smooth=True)
+    set_vertex_colors(
+        obj.data,
+        lambda _co, norm: (0.28, 0.44, 0.18, 1.0) if norm.z > 0.55 else (0.34, 0.24, 0.16, 1.0),
+    )
+    return obj
+
+
+def build_leaf_pile(foliage_mat, loc):
+    bm = bmesh.new()
+    for lx, ly, lz, rx, rz in [(0, 0, 0.06, 0.95, 0.24), (0.42, 0.22, 0.04, 0.62, 0.18), (-0.38, -0.24, 0.04, 0.58, 0.16)]:
+        m = Matrix.Translation((lx, ly, lz)) @ Matrix.Diagonal((rx, rx * 0.88, rz, 1.0))
+        ret = bmesh.ops.create_icosphere(bm, subdivisions=1, radius=1.0, matrix=m)
+        for v in ret["verts"]:
+            if v.co.z < 0.0:
+                v.co.z = 0.0
+    obj = add_mesh_obj("Leaf_Pile", bm, foliage_mat, loc=loc, smooth=True)
+    set_vertex_colors(
+        obj.data,
+        lambda co, _n: (
+            0.78 + 0.18 * math.sin(co.x * 3.0),
+            0.34 + 0.26 * math.cos(co.y * 3.2),
+            0.09,
+            1.0,
+        ),
+    )
+    return obj
+
+
 def build_camp_tent(canvas_mat, trim_mat, loc):
     bm = bmesh.new()
     # Expedition A-frame ridge tent with overhanging roof and slight base flare
@@ -664,8 +720,11 @@ def main():
     build_lotus_pad(add_mesh_obj, set_vertex_colors, foliage_mat, (63.2, 0.0, 0.0))
     build_plant_clover(foliage_mat, (65.2, 0.0, 0.0))
     build_plant_tuft(foliage_mat, (67.4, 0.0, 0.0))
-    build_ancient_giant(add_mesh_obj, set_vertex_colors, bark_mat, foliage_mat, (80.0, 0.0, 0.0))
-    build_camp_tent(canvas_mat, trim_mat, (94.0, 0.0, 0.0))
+    build_mushroom_cluster(foliage_mat, (70.0, 0.0, 0.0))
+    build_fallen_log(foliage_mat, (73.0, 0.0, 0.0))
+    build_leaf_pile(foliage_mat, (76.5, 0.0, 0.0))
+    build_ancient_giant(add_mesh_obj, set_vertex_colors, bark_mat, foliage_mat, (84.0, 0.0, 0.0))
+    build_camp_tent(canvas_mat, trim_mat, (98.0, 0.0, 0.0))
 
     # Save editable Blender file with showcase layout
     bpy.ops.wm.save_as_mainfile(filepath=BLEND_PATH)

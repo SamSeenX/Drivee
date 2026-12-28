@@ -103,11 +103,12 @@ export const GRASS_FRAGMENT_SHADER = /* glsl */ `
     vec3 flattened = vec3(0.46, 0.38, 0.2);
     col = mix(col, flattened, clamp(vWear * 0.72, 0.0, 0.72));
 
-    // Fast backlit sunlit glow (fades out at night!)
+    // Enhanced subsurface scattering (SSS) backlit translucency glow (fades out at night!)
     vec3 viewDir = normalize(vWorldPos - cameraPosition);
     float b = max(dot(viewDir, uSunDir), 0.0);
-    float back = (b * b * b) * 0.24 * vH * uLightLevel;
-    col += vec3(0.98, 0.94, 0.48) * back;
+    float wrapSun = max(dot(viewDir, -uSunDir), 0.0);
+    float sss = (b * b * b * 0.42 + wrapSun * wrapSun * 0.14) * vH * uLightLevel;
+    col += mix(vec3(0.68, 0.96, 0.36), vec3(1.0, 0.94, 0.48), vTint) * sss;
 
     // Day-to-night lighting tint (cool moonlight at night, full warm sun by day)
     vec3 nightTint = vec3(0.14, 0.2, 0.3);

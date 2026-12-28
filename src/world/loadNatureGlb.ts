@@ -34,6 +34,9 @@ export interface NatureGlbKit {
   lotusPad?: THREE.BufferGeometry;
   plantClover?: THREE.BufferGeometry;
   plantTuft?: THREE.BufferGeometry;
+  mushroomCluster?: THREE.BufferGeometry;
+  fallenLog?: THREE.BufferGeometry;
+  leafPile?: THREE.BufferGeometry;
   campTent?: THREE.BufferGeometry;
   campTentTrim?: THREE.BufferGeometry;
 }
@@ -71,6 +74,9 @@ const KEY_MAP: Record<string, keyof NatureGlbKit> = {
   Lotus_Pad: 'lotusPad',
   Plant_Clover: 'plantClover',
   Plant_Tuft: 'plantTuft',
+  Mushroom_Cluster: 'mushroomCluster',
+  Fallen_Log: 'fallenLog',
+  Leaf_Pile: 'leafPile',
   Camp_Tent: 'campTent',
   Camp_Tent_Trim: 'campTentTrim',
 };
@@ -113,7 +119,7 @@ export function loadNatureGlb(): Promise<NatureGlbKit | null> {
   if (cachedPromise) return cachedPromise;
   const loader = new GLTFLoader();
   cachedPromise = loader
-    .loadAsync('/models/nature.glb?v=7')
+    .loadAsync('/models/nature.glb?v=8')
     .then((gltf) => {
       const kit: NatureGlbKit = {};
       gltf.scene.updateMatrixWorld(true);

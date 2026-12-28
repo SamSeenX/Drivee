@@ -10,6 +10,7 @@ import { createFakeSkyEnvMap, createProceduralPbrMaps } from './world/pbrMaps';
 import { SkyAndFog } from './world/skyAndFog';
 import { AtmosphereParticles } from './world/atmosphereParticles';
 import { TerrainMesh } from './world/terrainMesh';
+import { PlanarWaterReflection } from './world/planarWater';
 import { ChunkManager } from './world/chunkManager';
 import { WorldProps } from './world/trees';
 import { GodRays } from './world/godRays';
@@ -62,8 +63,9 @@ const pbrMaps = createProceduralPbrMaps();
 const skyEnv = createFakeSkyEnvMap(renderer);
 const sky = new SkyAndFog(scene);
 const terrainMesh = new TerrainMesh(terrain, wearMap, pbrMaps);
+const planarWater = new PlanarWaterReflection();
 const chunks = new ChunkManager(surface, terrainMesh);
-scene.add(chunks.group, terrainMesh.waterMesh);
+scene.add(chunks.group, planarWater.mesh, terrainMesh.waterMesh);
 
 const props = new WorldProps(surface);
 scene.add(props.group);
@@ -98,6 +100,7 @@ function applyVisualPrefs(): void {
   terrainMesh.setWireframe(prefs.wireframe);
   terrainMesh.setPbrEnabled(prefs.pbrEnabled);
   terrainMesh.setReflectionsEnabled(prefs.reflectionsEnabled);
+  planarWater.setEnabled(prefs.reflectionsEnabled);
   truckModel.setPbrEnabled(prefs.pbrEnabled, pbrMaps.metalRoughness);
   truckModel.setReflectionsEnabled(prefs.reflectionsEnabled, skyEnv.texture);
   truckModel.setCarModel(prefs.carModel);
@@ -233,6 +236,8 @@ function tick(now: number): void {
 
   sky.update(elapsed, prefs.timeOfDay, s.x, s.y, s.z);
   sunDirTmp.copy(sky.sunLight.position).sub(sky.sunLight.target.position).normalize();
+  props.updateSun(sunDirTmp);
+  planarWater.follow(s.x, s.z);
   terrainMesh.update(elapsed, sky.fog.color, sunDirTmp, s.x, s.y, s.z);
   cameraRig.update(rawDt, camera, s, surface);
   camera.getWorldDirection(camDirTmp);
@@ -246,7 +251,8 @@ function tick(now: number): void {
   contactAo.update(s);
   debugDraw.update(s, surface, VEHICLE_PROFILES[prefs.carModel].wheelScale);
   particles.update(rawDt, s);
-  atmosphere.update(elapsed, s.x, s.y, s.z, nightFactor);
+  const currentBiome = terrain.sample(s.x, s.z).biome;
+  atmosphere.update(elapsed, s.x, s.y, s.z, nightFactor, currentBiome);
   hud.update(s, cameraRig.mode, winch.active);
   const slopeAngle = Math.max(Math.abs(s.pitch), Math.abs(s.roll));
   const tryingHard = Math.abs(snap.throttle) > 0.35 && !s.parkingBrake && !winch.active && s.speedMs < 0.85 && slopeAngle > 0.36;
