@@ -11,6 +11,11 @@ export class WorldProps {
   public readonly sakuraAnchors: THREE.Vector3[] = [];
   private readonly fallbackGroup = new THREE.Group();
   private readonly blenderGroup = new THREE.Group();
+  private readonly sunDirUniform = { value: new THREE.Vector3(0.5, 0.6, 0.4).normalize() };
+
+  public updateSun(sunDir: THREE.Vector3): void {
+    this.sunDirUniform.value.copy(sunDir);
+  }
 
   constructor(surface: WorldSurface) {
     const terrain = surface.terrain;
@@ -230,7 +235,25 @@ export class WorldProps {
   ): void {
     const barkMat = new THREE.MeshStandardMaterial({ color: '#593f2e', roughness: 0.96 });
     const birchBarkMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
-    const foliageMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86 });
+    const foliageMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84 });
+    // Lightweight backlit subsurface scattering (SSS) so canopies glow warmly against the sun
+    const sunUniform = this.sunDirUniform;
+    foliageMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uSunDir = sunUniform;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vSssWorldPos;')
+        .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvSssWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform vec3 uSunDir;\nvarying vec3 vSssWorldPos;')
+        .replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+           vec3 sssView = normalize(vSssWorldPos - cameraPosition);
+           float sssBack = max(dot(sssView, uSunDir), 0.0);
+           float sssGlow = sssBack * sssBack * sssBack * 0.42;
+           totalEmissiveRadiance += diffuseColor.rgb * vec3(1.15, 1.08, 0.72) * sssGlow;`,
+        );
+    };
     const rockMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
 
     if (kit.pineTrunk) this.addInstanced(this.blenderGroup, kit.pineTrunk, barkMat, pineMats);

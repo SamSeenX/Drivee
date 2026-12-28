@@ -252,6 +252,7 @@ export class TerrainMesh {
     waterGeo.rotateX(-Math.PI / 2);
     this.waterMesh = new THREE.Mesh(waterGeo, waterMat);
     this.waterMesh.position.y = WATER_LEVEL;
+    this.waterMesh.renderOrder = 2;
   }
 
   private rebakeWaterHeight(cx: number, cz: number): void {

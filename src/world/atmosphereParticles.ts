@@ -1,8 +1,19 @@
 import * as THREE from 'three';
+import type { BiomeId } from '../core/types';
 
-const PARTICLE_COUNT = 220;
-const SPAN_XZ = 48;
-const SPAN_Y = 12;
+const PARTICLE_COUNT = 260;
+const SPAN_XZ = 52;
+const SPAN_Y = 14;
+
+const BIOME_COLORS: Record<BiomeId, string> = {
+  forest: '#b8f09c',     // drifting sunlit forest spores
+  meadow: '#fff0b8',     // warm golden pollen
+  riverbank: '#d8f4f2',  // gentle cool river mist motes
+  pine_slope: '#d6efbd', // pine needle pollen
+  autumn: '#f48c36',     // falling amber/orange autumn leaves
+  blossom: '#ffb8cc',    // fluttering pink sakura petals
+  alpine: '#eef6ff',     // crisp alpine snow flurries
+};
 
 function createGlowSprite(): THREE.CanvasTexture {
   const s = 32;
@@ -31,6 +42,8 @@ export class AtmosphereParticles {
     uTime: { value: number };
     uFocus: { value: THREE.Vector3 };
     uNight: { value: number };
+    uDayColor: { value: THREE.Color };
+    uFallSpeed: { value: number };
     uMap: { value: THREE.Texture };
   };
 
@@ -54,6 +67,8 @@ export class AtmosphereParticles {
       uTime: { value: 0 },
       uFocus: { value: new THREE.Vector3(0, 4, 0) },
       uNight: { value: 0 },
+      uDayColor: { value: new THREE.Color('#fff0b8') },
+      uFallSpeed: { value: 0.0 },
       uMap: { value: this.sprite },
     };
 
@@ -67,15 +82,16 @@ export class AtmosphereParticles {
         uniform float uTime;
         uniform vec3 uFocus;
         uniform float uNight;
+        uniform float uFallSpeed;
         varying float vPulse;
         varying float vNight;
 
         void main() {
           vec3 p = position;
-          // Gentle lazy drift wrapped seamlessly around the camera/Jeep
-          p.x += sin(uTime * 0.45 + aPhase) * 1.4;
-          p.y += sin(uTime * 0.8 + aPhase * 1.7) * 0.55;
-          p.z += cos(uTime * 0.38 + aPhase * 1.3) * 1.4;
+          // Gentle lazy drift + biome-driven falling speed (autumn leaves, sakura, alpine snow)
+          p.x += sin(uTime * 0.45 + aPhase) * 1.6 + uTime * uFallSpeed * 0.35;
+          p.y += sin(uTime * 0.8 + aPhase * 1.7) * 0.55 - uTime * uFallSpeed;
+          p.z += cos(uTime * 0.38 + aPhase * 1.3) * 1.6;
 
           vec3 wrapped;
           wrapped.x = mod(p.x - uFocus.x + ${(SPAN_XZ * 0.5).toFixed(1)}, ${SPAN_XZ.toFixed(1)}) - ${(SPAN_XZ * 0.5).toFixed(1)} + uFocus.x;
@@ -97,14 +113,14 @@ export class AtmosphereParticles {
       `,
       fragmentShader: /* glsl */ `
         uniform sampler2D uMap;
+        uniform vec3 uDayColor;
         varying float vPulse;
         varying float vNight;
         void main() {
           float a = texture2D(uMap, gl_PointCoord).a;
-          vec3 dustCol = vec3(1.0, 0.94, 0.72);
           vec3 fireflyCol = vec3(0.96, 0.9, 0.38);
-          vec3 col = mix(dustCol, fireflyCol, vNight);
-          float alpha = a * vPulse * mix(0.24, 0.72, vNight);
+          vec3 col = mix(uDayColor, fireflyCol, vNight);
+          float alpha = a * vPulse * mix(0.42, 0.78, vNight);
           if (alpha < 0.02) discard;
           gl_FragColor = vec4(col, alpha);
         }
@@ -115,10 +131,16 @@ export class AtmosphereParticles {
     this.points.frustumCulled = false;
   }
 
-  public update(elapsed: number, x: number, y: number, z: number, nightFactor: number): void {
+  private readonly tmpCol = new THREE.Color();
+
+  public update(elapsed: number, x: number, y: number, z: number, nightFactor: number, biome: BiomeId = 'meadow'): void {
     this.uniforms.uTime.value = elapsed;
     this.uniforms.uFocus.value.set(x, y, z);
     this.uniforms.uNight.value = nightFactor;
+    this.tmpCol.set(BIOME_COLORS[biome]);
+    this.uniforms.uDayColor.value.lerp(this.tmpCol, 0.04);
+    const targetFall = biome === 'alpine' ? 1.85 : biome === 'autumn' || biome === 'blossom' ? 1.15 : -0.18;
+    this.uniforms.uFallSpeed.value += (targetFall - this.uniforms.uFallSpeed.value) * 0.04;
   }
 
   public dispose(): void {

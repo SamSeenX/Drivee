@@ -3,7 +3,8 @@ export const WATER_VERTEX_SHADER = /* glsl */ `
   varying vec3 vPos;
   void main() {
     vec3 p = position;
-    p.y += sin(p.x * 0.25 + uTime * 1.4) * 0.03 + cos(p.z * 0.18 + uTime * 1.1) * 0.03;
+    p.y += sin(p.x * 0.25 + uTime * 1.4) * 0.03 + cos(p.z * 0.18 + uTime * 1.1) * 0.03
+         + sin(p.x * 0.72 - p.z * 0.58 + uTime * 2.6) * 0.018;
     vec4 wp = modelMatrix * vec4(p, 1.0);
     vPos = wp.xyz;
     gl_Position = projectionMatrix * viewMatrix * wp;
@@ -28,23 +29,31 @@ export const WATER_FRAGMENT_SHADER = /* glsl */ `
     float bedH = texture2D(uHeightTex, clamp(hUv, 0.0, 1.0)).r;
     float depth = max(0.0, -bedH);
 
-    // 3-scale scrolling rotated noise breakup (macro + mid + micro ripples)
+    // Domain-warped variable river flow: slower eddies near banks, faster currents downstream (+Z)
     mat2 rot37 = mat2(0.7986, -0.6018, 0.6018, 0.7986);
     mat2 rotM23 = mat2(0.9205, 0.3907, -0.3907, 0.9205);
-    float n1 = texture2D(uNoiseTex, vPos.xz * 0.035 + vec2(uTime * 0.018, uTime * 0.011)).r;
-    float n2 = texture2D(uNoiseTex, rot37 * vPos.xz * 0.11 + vec2(-uTime * 0.026, uTime * 0.019)).r;
-    float n3 = texture2D(uNoiseTex, rotM23 * vPos.xz * 0.29 + vec2(uTime * 0.032, -uTime * 0.024)).r;
-    float rippleMix = n1 * 0.45 + n2 * 0.35 + n3 * 0.2;
+    float flowSpeed = mix(0.02, 0.085, smoothstep(0.15, 1.25, depth));
+    vec2 flowDrift = vec2(sin(vPos.z * 0.06 + uTime * 0.3) * 0.04, -uTime * flowSpeed);
+    float n1 = texture2D(uNoiseTex, vPos.xz * 0.035 + flowDrift * 0.65).r;
+    vec2 warp = vec2(n1 - 0.5, (n1 - 0.5) * 0.7) * 0.55;
+    float n2 = texture2D(uNoiseTex, rot37 * (vPos.xz * 0.11 + warp) + flowDrift * 1.35).r;
+    float n3 = texture2D(uNoiseTex, rotM23 * (vPos.xz * 0.28 - warp * 0.6) + vec2(uTime * 0.036, -uTime * flowSpeed * 1.9)).r;
+    float rippleMix = n1 * 0.42 + n2 * 0.36 + n3 * 0.22;
+
+    // Sinuous downstream current ribbons & choppy shallow riffle flecks
+    float currentStreak = smoothstep(0.58, 0.88, sin(vPos.x * 0.9 + n1 * 6.5 + n2 * 4.0) * 0.5 + 0.5) * smoothstep(0.1, 0.9, depth);
+    float riffle = smoothstep(0.68, 0.92, n2 * 0.55 + n3 * 0.45) * (1.0 - smoothstep(0.08, 0.72, depth)) * smoothstep(0.02, 0.15, depth);
 
     // Shallow turquoise edge -> deeper teal center
-    vec3 deep = vec3(0.11, 0.36, 0.45);
-    vec3 shallow = vec3(0.32, 0.64, 0.64);
+    vec3 deep = vec3(0.09, 0.34, 0.44);
+    vec3 shallow = vec3(0.30, 0.64, 0.64);
     float shallowMask = 1.0 - smoothstep(0.0, 1.35, depth);
     vec3 col = mix(deep, shallow, clamp(shallowMask * 0.72 + rippleMix * 0.32, 0.0, 1.0));
+    col += vec3(0.16, 0.24, 0.24) * currentStreak * 0.35;
 
     // Dancing shallow-water caustics strongest where sunlight hits the riverbed
-    float caustic = smoothstep(0.54, 0.88, (n2 * n3) * 1.98);
-    col += vec3(0.3, 0.5, 0.48) * caustic * mix(0.24, 0.82, shallowMask) * smoothstep(0.02, 0.14, depth);
+    float caustic = smoothstep(0.52, 0.88, (n2 * n3) * 2.0);
+    col += vec3(0.32, 0.52, 0.5) * caustic * mix(0.24, 0.85, shallowMask) * smoothstep(0.02, 0.14, depth);
 
     // Multi-band procedural shoreline foam masked into irregular organic patches
     float patchMacro = smoothstep(0.34, 0.68, n1 * 0.62 + n2 * 0.38);
@@ -55,15 +64,15 @@ export const WATER_FRAGMENT_SHADER = /* glsl */ `
     float innerEdge = (1.0 - smoothstep(0.01, 0.22 + n2 * 0.18, depth)) * smoothstep(0.0, 0.045, depth);
     float innerFoam = innerEdge * smoothstep(0.32, 0.74, n2 * 0.45 + n3 * 0.35 + lap1 * 0.35) * mix(0.35, 1.0, patchMacro);
 
-    // 2) Secondary lacy frothy band lapping slightly further out
+    // 2) Secondary lacy frothy band lapping slightly further out + occasional riffle whitewater
     float outerBand = (1.0 - smoothstep(0.06, 0.56 + n1 * 0.36, depth)) * smoothstep(0.02, 0.1, depth);
     float outerFoam = outerBand * smoothstep(0.54, 0.86, n2 * 0.5 + n3 * 0.42 + lap2 * 0.28) * patchMacro;
 
-    float foam = clamp(innerFoam * 0.95 + outerFoam * 0.65, 0.0, 1.0);
-    col = mix(col, vec3(0.91, 0.95, 0.94), foam * 0.82);
+    float foam = clamp(innerFoam * 0.95 + outerFoam * 0.65 + riffle * 0.62, 0.0, 1.0);
+    col = mix(col, vec3(0.92, 0.96, 0.95), foam * 0.84);
 
     vec3 viewDir = normalize(cameraPosition - vPos);
-    vec3 n = normalize(vec3((n2 - 0.5) * 0.34 + (n3 - 0.5) * 0.18, 1.0, (n1 - 0.5) * 0.28 + (n3 - 0.5) * 0.18));
+    vec3 n = normalize(vec3((n2 - 0.5) * 0.48 + (n3 - 0.5) * 0.28, 1.0, (n1 - 0.5) * 0.38 + (n3 - 0.5) * 0.26));
 
     if (uReflections > 0.5) {
       vec3 refl = reflect(-viewDir, n);
@@ -89,8 +98,8 @@ export const WATER_FRAGMENT_SHADER = /* glsl */ `
 
     // Soft shoreline alpha feathering melts the polygon edge into the wet mud bank
     float shoreFade = smoothstep(0.0, 0.14 + n2 * 0.11, depth);
-    float baseAlpha = uReflections > 0.5 ? 0.72 : 0.84;
-    float alpha = mix(baseAlpha, 0.96, foam) * shoreFade;
+    float baseAlpha = uReflections > 0.5 ? 0.46 : 0.72;
+    float alpha = mix(baseAlpha, 0.94, foam) * shoreFade;
     gl_FragColor = vec4(col, alpha);
   }
 `;
